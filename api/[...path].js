@@ -1,7 +1,7 @@
 import app from "../backend/app.js";
 import connectToDatabase from "../backend/src/database.js";
 
-const requiredEnvironment = ["JWT_SECRET", "GOOGLE_CLIENT_ID", "MONGODB_URI"];
+const requiredEnvironment = ["MONGODB_URI"];
 
 export default async function handler(req, res) {
   const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);

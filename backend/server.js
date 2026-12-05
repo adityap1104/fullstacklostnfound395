@@ -2,7 +2,7 @@ import "dotenv/config";
 import app from "./app.js";
 import connectToDatabase from "./src/database.js";
 
-const requiredEnvironment = ["JWT_SECRET", "GOOGLE_CLIENT_ID", "MONGODB_URI"];
+const requiredEnvironment = ["MONGODB_URI"];
 const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
 
 if (missingEnvironment.length) {

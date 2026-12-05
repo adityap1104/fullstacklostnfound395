@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Routes, Route, Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Search, Plus, Heart, ArrowUpRight, MapPin, CalendarDays, ShieldCheck, Sparkles, Menu, X, PackageSearch, LogOut, UserRound, CheckCircle2, Upload, FolderOpen, ImagePlus, Phone, Mail, Copy, Check, Pencil, RotateCcw } from "lucide-react";
-import { GoogleLogin } from "@react-oauth/google";
 import { request } from "./api";
 
 const AuthContext = createContext(null);
@@ -81,10 +80,10 @@ function App() {
         <nav className={mobileOpen ? "nav-links open" : "nav-links"} onClick={() => setMobileOpen(false)}>
           <NavLink to="/" end>Home</NavLink><NavLink to="/browse">Explore items</NavLink><NavLink to="/report">Report an item</NavLink>
           {user && <NavLink to="/activity">My activity</NavLink>}<NavLink to="/reunited">Handed &amp; Received</NavLink>
-          {user ? <button type="button" className="nav-user" onClick={logout}><LogOut size={15} /> Sign out</button> : <Link to="/login" className="nav-login">Sign in <ArrowUpRight size={15} /></Link>}
+          {user && <button type="button" className="nav-user" onClick={logout}><LogOut size={15} /> Sign out</button>}
         </nav>
       </header>
-      <main><Routes><Route path="/" element={<Home />} /><Route path="/browse" element={<Browse />} /><Route path="/reunited" element={<Reunited />} /><Route path="/report" element={<Report />} /><Route path="/edit/:id" element={<Report />} /><Route path="/login" element={<Login />} /><Route path="/activity" element={<Activity />} /><Route path="*" element={<Home />} /></Routes></main>
+      <main><Routes><Route path="/" element={<Home />} /><Route path="/browse" element={<Browse />} /><Route path="/reunited" element={<Reunited />} /><Route path="/report" element={<Report />} /><Route path="/edit/:id" element={<Report />} /><Route path="/activity" element={<Activity />} /><Route path="*" element={<Home />} /></Routes></main>
       <footer><Link to="/" className="brand"><span className="brand-mark"><PackageSearch size={18} /></span><span>findly<span className="brand-dot">.</span></span></Link><span>Made for the things that matter.</span><span>© 2026 Findly</span></footer>
       {selectedItem && <ItemDetailsModal item={selectedItem} onClose={() => setSelectedItem(null)} />}
     </div>
@@ -479,6 +478,11 @@ function Report() {
       setImageError("");
       return;
     }
+    if (!user) {
+      setLoadingItem(false);
+      setMessage("Editing reports is available only to the account that created them.");
+      return;
+    }
     if (initialItem) {
       setForm(toFormState(initialItem));
       setImageMeta(initialItem.imageUrl ? { key: "existing", name: "Current uploaded photo", size: "" } : null);
@@ -495,7 +499,7 @@ function Report() {
       .catch(err => { if (active) setMessage(err.message || "Could not load item for editing."); })
       .finally(() => { if (active) setLoadingItem(false); });
     return () => { active = false; };
-  }, [editId]);
+  }, [editId, user]);
 
   const update = e => {
     const { name, value } = e.target;
@@ -568,7 +572,10 @@ function Report() {
 
   async function submit(e) {
     e.preventDefault();
-    if (!user) { navigate("/login", { state: { from: location.pathname } }); return; }
+    if (isEditMode && !user) {
+      setMessage("Editing reports is available only to the account that created them.");
+      return;
+    }
     const contactValue = form.contact.trim();
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue);
     if (!isEmail && contactValue.replace(/\D/g, "").length > 10) {
@@ -583,13 +590,16 @@ function Report() {
       await request(endpoint, { method, body: JSON.stringify({ ...form, contact: contactValue }) });
       refreshItems();
       setMessage(isEditMode ? "Your item report has been updated." : "Your report is live. Thank you for helping the community.");
-      setTimeout(() => navigate("/activity"), 900);
+      setTimeout(() => navigate(user ? "/activity" : "/browse"), 900);
     } catch (err) {
       if (err.status === 401) logout();
       setMessage(err.message);
     } finally {
       setBusy(false);
     }
+  }
+  if (isEditMode && !user) {
+    return <section className="wrap page-section narrow"><div className="empty-state"><ShieldCheck size={34} /><h3>This report can’t be edited here</h3><p>You can post and browse reports without an account. Only the account that created a report can edit it.</p><Link className="btn btn-dark" to="/browse">Explore items <ArrowUpRight size={16} /></Link></div></section>;
   }
   return <section className="wrap page-section report-layout"><div className="report-aside"><div className="eyebrow">{isEditMode ? "EDIT YOUR REPORT" : "LET’S GET IT BACK"}</div><h1>{isEditMode ? <>Update your<br /><em>item details.</em></> : <>Every little<br /><em>detail helps.</em></>}</h1><p>{isEditMode ? "Fix a typo, update the location, or swap the item photo. Changes take effect immediately." : "Tell us what happened. The more thoughtful your description, the easier it is for someone to recognise the item."}</p><div className="aside-tip"><ShieldCheck size={20} /><div><b>Keep one detail private</b><span>For valuable items, save a unique identifying detail for ownership verification. Don’t publish sensitive personal information.</span></div></div></div>
     <form className="form-card" onSubmit={submit}><div className="form-title"><span>{isEditMode ? "EDIT REPORT" : "01 / YOUR REPORT"}</span><h2>{isEditMode ? "Edit item details" : "Tell us about it"}</h2><p>{loadingItem ? "Loading item…" : "Fields marked * are required."}</p></div>
@@ -647,166 +657,8 @@ function Report() {
     </form></section>;
 }
 
-function Login() {
-  const { user, setUser } = useAuth(), navigate = useNavigate(), location = useLocation();
-  const [mode, setMode] = useState("login");
-  const [fields, setFields] = useState({ name: "", email: "", password: "", code: "", newPassword: "", confirmPassword: "" });
-  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [devCode, setDevCode] = useState(""), [busy, setBusy] = useState(false);
-
-  if (user) return <section className="wrap page-section narrow"><div className="success-panel"><CheckCircle2 size={36} /><h1>You’re all set, {user.name.split(" ")[0]}.</h1><p>You’re signed in and ready to help reunite lost things.</p><Link className="btn btn-dark" to="/activity">View my activity</Link></div></section>;
-
-  const switchMode = (nextMode) => {
-    setMode(nextMode);
-    setError("");
-    setNotice("");
-    if (nextMode !== "reset") setDevCode("");
-  };
-
-  function finishSignIn(data) {
-    localStorage.setItem("findly_token", data.token);
-    localStorage.setItem("findly_user", JSON.stringify(data.user));
-    setUser(data.user);
-    navigate(location.state?.from || "/activity");
-  }
-
-  async function handleGoogleSuccess(response) {
-    setError("");
-    if (!response.credential) {
-      setError("Google didn't return a sign-in credential. Please try again.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = await request("/auth/google", {
-        method: "POST",
-        body: JSON.stringify({ credential: response.credential })
-      });
-      finishSignIn(data);
-    } catch (err) {
-      setError(err.message || "Could not sign in with Google.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submit(event) {
-    event.preventDefault();
-    setError("");
-    setNotice("");
-
-    if (mode === "forgot") {
-      setBusy(true);
-      try {
-        const data = await request("/auth/forgot-password", {
-          method: "POST",
-          body: JSON.stringify({ email: fields.email.trim() })
-        });
-        setDevCode(data.resetCode || "");
-        setNotice(data.message || "Reset code generated.");
-        setMode("reset");
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    if (mode === "reset") {
-      if (fields.newPassword !== fields.confirmPassword) {
-        setError("Passwords do not match.");
-        return;
-      }
-      setBusy(true);
-      try {
-        const data = await request("/auth/reset-password", {
-          method: "POST",
-          body: JSON.stringify({
-            email: fields.email.trim(),
-            code: fields.code.trim(),
-            newPassword: fields.newPassword
-          })
-        });
-        setFields(prev => ({ ...prev, password: "", code: "", newPassword: "", confirmPassword: "" }));
-        setMode("login");
-        setNotice(data.message || "Password updated. You can now sign in.");
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const payload = { name: fields.name.trim(), email: fields.email.trim(), password: fields.password };
-      const data = await request(`/auth/${mode}`, { method: "POST", body: JSON.stringify(payload) });
-      finishSignIn(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const titles = {
-    login: { heading: "Welcome back.", description: "Sign in with your Findly account.", button: "Sign in" },
-    register: { heading: "Come on in.", description: "Create an account to post and track reports.", button: "Create account" },
-    forgot: { heading: "Reset password.", description: "Enter your email to get a 6-digit reset code.", button: "Send reset code" },
-    reset: { heading: "New password.", description: "Enter your reset code and choose a new password.", button: "Update password" }
-  };
-
-  return <section className="wrap page-section auth-layout"><div className="auth-story"><div className="eyebrow">GOOD TO HAVE YOU HERE</div><h1>Good things<br /><em>find their way.</em></h1><p>Join a community that looks out for one another. A quick report could be the start of a happy reunion.</p><div className="auth-quote">“The smallest kindness is never wasted.”<span>— A Findly reminder</span></div></div>
-    <form className="form-card auth-card" onSubmit={submit}>
-      <div className="form-title"><span>YOUR FINDLY ACCOUNT</span><h2>{titles[mode].heading}</h2><p>{titles[mode].description}</p></div>
-      {(mode === "login" || mode === "register") && (
-        <>
-          {mode === "register" && <label className="field"><span>Your name</span><input required maxLength={60} value={fields.name} onChange={event => setFields({ ...fields, name: event.target.value })} placeholder="Your name" /></label>}
-          <label className="field"><span>Email address</span><input type="email" required value={fields.email} onChange={event => setFields({ ...fields, email: event.target.value })} placeholder="you@example.com" /></label>
-          <label className="field">
-            <span className="field-head-row">
-              <span>Password</span>
-              {mode === "login" && <button type="button" className="forgot-link" onClick={() => switchMode("forgot")}>Forgot password?</button>}
-            </span>
-            <input type="password" required minLength={6} value={fields.password} onChange={event => setFields({ ...fields, password: event.target.value })} placeholder="At least 6 characters" />
-          </label>
-        </>
-      )}
-      {mode === "reset" && (
-        <>
-          {devCode && <div className="form-notice">Reset code: <b>{devCode}</b> <small>(valid for 15 minutes)</small></div>}
-          <label className="field"><span>6-digit reset code</span><input required inputMode="numeric" maxLength={6} value={fields.code} onChange={event => setFields({ ...fields, code: event.target.value.replace(/\D/g, "") })} placeholder="123456" /></label>
-          <label className="field"><span>New password</span><input type="password" required minLength={6} value={fields.newPassword} onChange={event => setFields({ ...fields, newPassword: event.target.value })} placeholder="At least 6 characters" /></label>
-          <label className="field"><span>Confirm new password</span><input type="password" required minLength={6} value={fields.confirmPassword} onChange={event => setFields({ ...fields, confirmPassword: event.target.value })} placeholder="Re-enter new password" /></label>
-        </>
-      )}
-      {mode === "forgot" && <label className="field"><span>Email address</span><input type="email" required value={fields.email} onChange={event => setFields({ ...fields, email: event.target.value })} placeholder="you@example.com" /></label>}
-      {notice && <div className="form-notice">{notice}</div>}
-      {error && <div className="form-message">{error}</div>}
-      <button className="btn btn-dark submit-btn" disabled={busy}>{busy ? "Please wait…" : titles[mode].button} <ArrowUpRight size={17} /></button>
-      {(mode === "login" || mode === "register") && (
-        <>
-          <div className="auth-divider"><span>OR</span></div>
-          <div className="google-signin">
-            {busy ? <p>Please wait…</p> : import.meta.env.VITE_GOOGLE_CLIENT_ID
-              ? <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError("Google sign-in failed. Please try again.")} />
-              : <p className="google-config-message">Google sign-in is not configured.</p>}
-          </div>
-          <p className="switch-auth">{mode === "login" ? "New to Findly?" : "Already have an account?"} <button type="button" onClick={() => switchMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "Create an account" : "Sign in"}</button></p>
-        </>
-      )}
-      {(mode === "forgot" || mode === "reset") && (
-        <p className="switch-auth">
-          {mode === "reset" && <><button type="button" onClick={() => switchMode("forgot")}>Send another code</button> · </>}
-          <button type="button" onClick={() => switchMode("login")}>Back to sign in</button>
-        </p>
-      )}
-    </form></section>;
-}
-
 function Activity() {
-  const { user, logout, itemsVersion, updateItemStatus } = useAuth(), navigate = useNavigate(), [items, setItems] = useState([]), [error, setError] = useState("");
+  const { user, logout, itemsVersion, updateItemStatus } = useAuth(), [items, setItems] = useState([]), [error, setError] = useState("");
   useEffect(() => {
     if (user) {
       request("/items/mine")
@@ -825,7 +677,7 @@ function Activity() {
     }
   };
 
-  if (!user) return <section className="wrap page-section narrow"><div className="empty-state"><UserRound size={34} /><h3>Your reports live here</h3><p>Sign in to see the items you’ve reported.</p><button type="button" className="btn btn-dark" onClick={() => navigate("/login")}>Sign in <ArrowUpRight size={16} /></button></div></section>;
+  if (!user) return <section className="wrap page-section narrow"><div className="empty-state"><PackageSearch size={34} /><h3>Reports are open to everyone</h3><p>You can post without an account. Browse the community board to see your report and other recent items.</p><Link className="btn btn-dark" to="/browse">Explore items <ArrowUpRight size={16} /></Link></div></section>;
   return <section className="wrap page-section"><div className="page-intro"><div className="eyebrow">YOUR LITTLE CORNER</div><h1>Welcome back, <em>{user.name.split(" ")[0]}.</em></h1><p>Edit your uploaded reports or mark them as handed / received once the item is returned.</p></div><div className="results-line"><span>{items.length} reports</span><Link className="text-link" to="/report">Add a report <Plus size={15} /></Link></div>{error && <div className="form-message">{error}</div>}{items.length ? <div className="item-grid">{items.map(i => <ItemCard key={i._id} item={i} onStatusChange={handleStatusChange} />)}</div> : <div className="empty-state"><PackageSearch size={34} /><h3>Your board is waiting</h3><p>You haven’t posted a report yet. Start with a lost or found item.</p><Link className="btn btn-dark" to="/report">Create your first report <Plus size={16} /></Link></div>}</section>;
 }
 export default App;
