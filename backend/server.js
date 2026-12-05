@@ -1,36 +1,24 @@
-import express from "express";
-import mongoose from "mongoose";
-import cors from "cors";
-import dotenv from "dotenv";
-import authRoutes from "./src/routes/authRoutes.js";
-import itemRoutes from "./src/routes/itemRoutes.js";
+import "dotenv/config";
+import app from "./app.js";
+import connectToDatabase from "./src/database.js";
 
-dotenv.config();
-if (!process.env.JWT_SECRET) {
-  console.error("JWT_SECRET is required. Set it in backend/.env before starting the server.");
-  process.exit(1);
-}
-if (!process.env.GOOGLE_CLIENT_ID) {
-  console.error("GOOGLE_CLIENT_ID is required. Set it in backend/.env before starting the server.");
+const requiredEnvironment = ["JWT_SECRET", "GOOGLE_CLIENT_ID", "MONGODB_URI"];
+const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
+
+if (missingEnvironment.length) {
+  console.error(`Missing required environment variables: ${missingEnvironment.join(", ")}`);
   process.exit(1);
 }
 
-const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
-app.use(express.json({ limit: "10mb" }));
+const port = process.env.PORT || 5000;
 
-app.get("/api/health", (_req, res) => res.json({ status: "ok", app: "Findly API" }));
-app.use("/api/auth", authRoutes);
-app.use("/api/items", itemRoutes);
-
-const PORT = process.env.PORT || 5000;
-mongoose.connect(process.env.MONGODB_URI)
+connectToDatabase()
   .then(() => {
     console.log("MongoDB connected");
-    const server = app.listen(PORT, () => console.log(`Findly API running on port ${PORT}`));
+    const server = app.listen(port, () => console.log(`Findly API running on port ${port}`));
     server.on("error", (error) => {
       if (error.code === "EADDRINUSE") {
-        console.error(`Port ${PORT} is already in use. Stop the existing Findly API or set PORT in backend/.env.`);
+        console.error(`Port ${port} is already in use. Stop the existing Findly API or set PORT in backend/.env.`);
       } else {
         console.error("Server failed to start:", error.message);
       }
