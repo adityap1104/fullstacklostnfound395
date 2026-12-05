@@ -1,6 +1,6 @@
 import { Router } from "express";
 import Item from "../models/Item.js";
-import { optionalAuth, protect } from "../middleware/auth.js";
+import { protect } from "../middleware/auth.js";
 const router = Router();
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -77,11 +77,11 @@ router.get("/mine", protect, async (req, res) => {
   res.json(items);
 });
 
-router.post("/", optionalAuth, async (req, res) => {
+router.post("/", protect, async (req, res) => {
   try {
     const { error, data } = validateItemPayload(req.body);
     if (error) return res.status(400).json({ message: error });
-    const item = await Item.create({ ...data, owner: req.user?._id || null });
+    const item = await Item.create({ ...data, owner: req.user._id });
     res.status(201).json(item);
   } catch (error) { res.status(500).json({ message: "Could not save report.", detail: error.message }); }
 });

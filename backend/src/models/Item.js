@@ -10,7 +10,7 @@ const itemSchema = new mongoose.Schema({
   imageUrl: { type: String, default: "" },
   contact: { type: String, required: true },
   status: { type: String, enum: ["open", "handed", "received", "returned", "closed"], default: "open" },
-  owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }
 }, { timestamps: true });
 
 export default mongoose.model("Item", itemSchema);

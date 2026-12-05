@@ -2,10 +2,8 @@
   "installCommand": "npm install",
   "buildCommand": "npm run build",
   "outputDirectory": "frontend/dist",
-  "redirects": [
-    { "source": "/login", "destination": "/", "permanent": false }
-  ],
   "rewrites": [
+    { "source": "/login", "destination": "/index.html" },
     { "source": "/browse", "destination": "/index.html" },
     { "source": "/reunited", "destination": "/index.html" },
     { "source": "/report", "destination": "/index.html" },
